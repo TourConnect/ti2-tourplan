@@ -167,6 +167,79 @@ const fetchFullBookingByBookingId = async (
   }
 };
 
+// The classic search has no agent filter, so agentIds is rejected as well.
+const IDS_ONLY_REJECTED_KEYS = ['agentIds', 'bookingId', 'bookingReferenceIds', 'agentReferenceIds', 'name'];
+
+const hasSearchValue = value => {
+  if (value == null) return false;
+  if (Array.isArray(value)) return value.length > 0;
+  return String(value).trim() !== '';
+};
+
+const assertIdsOnlyWindow = (label, start, end) => {
+  [start, end].forEach(value => {
+    if (hasSearchValue(value) && !isoDatePrefix(value)) {
+      throw new Error(`idsOnly ${label} dates must be YYYY-MM-DD`);
+    }
+  });
+  const from = isoDatePrefix(start);
+  const to = isoDatePrefix(end);
+  if (!from || !to) return;
+  const [earlier, later] = from <= to ? [from, to] : [to, from];
+  if (later > shiftIsoDateByMonths(earlier, TRAVEL_WINDOW_SPAN_YEARS * 12)) {
+    throw new Error(`idsOnly ${label} window must not be longer than ${TRAVEL_WINDOW_SPAN_YEARS * 12} months`);
+  }
+};
+
+// Throws before any Tourplan call, so an idsOnly count never runs on a silently changed scope.
+const assertIdsOnlyPayload = payload => {
+  const conflictingKeys = IDS_ONLY_REJECTED_KEYS.filter(key => hasSearchValue(payload[key]));
+  if (conflictingKeys.length) {
+    throw new Error(`idsOnly cannot be combined with ${conflictingKeys.join(', ')}`);
+  }
+  if (!payload.purchaseDateStart || !payload.purchaseDateEnd) {
+    throw new Error('idsOnly requires purchaseDateStart and purchaseDateEnd');
+  }
+  assertIdsOnlyWindow('purchase', payload.purchaseDateStart, payload.purchaseDateEnd);
+  assertIdsOnlyWindow('travel', payload.travelDateStart, payload.travelDateEnd);
+};
+
+const toHeaderList = reply => {
+  const headers = R.path(['ListBookingsReply', 'BookingHeaders', 'BookingHeader'], reply);
+  if (headers == null) return [];
+  return Array.isArray(headers) ? headers : [headers];
+};
+
+/**
+ * idsOnly: run only the ListBookingsRequest step of a normal search and return the
+ * Booking IDs, without one GetBookingRequest per booking. Every list error throws,
+ * so a failed window is never reported as zero bookings.
+ */
+const searchBookingIdsOnly = async ({ payload, callTourplan, getPayload }) => {
+  assertIdsOnlyPayload(payload);
+  const {
+    purchaseDateStart, purchaseDateEnd, travelDateStart, travelDateEnd,
+  } = payload;
+  const travelDateWindow = (travelDateStart || travelDateEnd)
+    && resolveTravelDateWindow(travelDateStart, travelDateEnd);
+  const purchaseDateWindow = resolvePurchaseDateWindow(purchaseDateStart, purchaseDateEnd);
+  const appliedFilters = {
+    ...(travelDateWindow && {
+      TravelDateFrom: travelDateWindow.from,
+      TravelDateTo: travelDateWindow.to,
+    }),
+    BookingEnteredDateFrom: purchaseDateWindow.from,
+    BookingEnteredDateTo: purchaseDateWindow.to,
+  };
+  const reply = await callTourplan(getPayload('ListBookingsRequest', appliedFilters));
+  const bookingIds = R.uniq(toHeaderList(reply)
+    .map(header => R.prop('BookingId', header))
+    .filter(id => id != null && String(id).trim() !== '')
+    .map(String));
+  console.debug('[tourplan] idsOnly Booking IDs found: ', bookingIds.length);
+  return { bookings: [], bookingIds, appliedFilters };
+};
+
 const searchItineraries = async ({
   token: {
     hostConnectAgentID,
@@ -203,6 +276,9 @@ const searchItineraries = async ({
     axios,
     xmlOptions: hostConnectXmlOptions,
   });
+  if (payload.idsOnly === true) {
+    return searchBookingIdsOnly({ payload, callTourplan, getPayload });
+  }
 
   let searchCriteriaGroups = [];
   let applyBaseSearchFilters = false;
