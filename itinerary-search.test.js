@@ -626,3 +626,223 @@ describe('resolvePurchaseDateWindow', () => {
     });
   });
 });
+
+describe('searchItineraries idsOnly', () => {
+  const token = {
+    hostConnectAgentID: 'agent-id',
+    hostConnectAgentPassword: 'agent-password',
+    hostConnectEndpoint: 'https://example.test/hostconnect',
+  };
+
+  const runSearch = (payload, callTourplan) => searchItineraries({
+    token,
+    axios: jest.fn(),
+    typeDefsAndQueries: {
+      itineraryBookingTypeDefs: {},
+      itineraryBookingQuery: '',
+    },
+    payload,
+    callTourplan,
+  });
+
+  const listReply = headers => ({
+    ListBookingsReply: { BookingHeaders: { BookingHeader: headers } },
+  });
+
+  it('returns the Booking IDs of an entered-date window without a detail call', async () => {
+    const callTourplan = jest.fn(async ({ model }) => {
+      if (model.ListBookingsRequest) {
+        return listReply([{ BookingId: '101' }, { BookingId: '102' }, { BookingId: '101' }]);
+      }
+      throw new Error('Unexpected detail request');
+    });
+
+    const result = await runSearch({
+      idsOnly: true,
+      purchaseDateStart: '2026-10-01',
+      purchaseDateEnd: '2026-11-01',
+    }, callTourplan);
+
+    expect(callTourplan).toHaveBeenCalledTimes(1);
+    expect(callTourplan.mock.calls[0][0].model).toEqual({
+      ListBookingsRequest: {
+        AgentID: 'agent-id',
+        Password: 'agent-password',
+        BookingEnteredDateFrom: '2026-10-01',
+        BookingEnteredDateTo: '2026-11-01',
+      },
+    });
+    expect(result).toEqual({
+      bookings: [],
+      bookingIds: ['101', '102'],
+      appliedFilters: {
+        BookingEnteredDateFrom: '2026-10-01',
+        BookingEnteredDateTo: '2026-11-01',
+      },
+    });
+  });
+
+  it.each([
+    ['entered dates only', {}],
+    ['entered and travel dates', { travelDateStart: '2027-01-01', travelDateEnd: '2027-06-30' }],
+  ])('sends the same ListBookingsRequest as a normal search (%s)', async (description, extraPayload) => {
+    const payload = { purchaseDateStart: '2026-10-01', purchaseDateEnd: '2026-11-01', ...extraPayload };
+    const listRequests = async searchPayload => {
+      const callTourplan = jest.fn(async ({ model }) => {
+        if (model.ListBookingsRequest) return listReply({ BookingId: '101' });
+        return { GetBookingReply: { BookingId: '101' } };
+      });
+      await runSearch(searchPayload, callTourplan);
+      return callTourplan.mock.calls
+        .map(([request]) => request.model.ListBookingsRequest)
+        .filter(Boolean);
+    };
+
+    const normalRequests = await listRequests(payload);
+    const idsOnlyRequests = await listRequests({ ...payload, idsOnly: true });
+
+    expect(idsOnlyRequests).toEqual(normalRequests);
+  });
+
+  it('reports the travel window it sent and reads a single header', async () => {
+    const callTourplan = jest.fn(async () => listReply({ BookingId: '101' }));
+
+    const result = await runSearch({
+      idsOnly: true,
+      purchaseDateStart: '2026-10-01',
+      purchaseDateEnd: '2026-11-01',
+      travelDateStart: '2027-01-01',
+      travelDateEnd: '2027-06-30',
+    }, callTourplan);
+
+    expect(result).toEqual({
+      bookings: [],
+      bookingIds: ['101'],
+      appliedFilters: {
+        TravelDateFrom: '2027-01-01',
+        TravelDateTo: '2027-06-30',
+        BookingEnteredDateFrom: '2026-10-01',
+        BookingEnteredDateTo: '2026-11-01',
+      },
+    });
+  });
+
+  it.each([
+    ['no entered-date end', { purchaseDateEnd: undefined }],
+    ['no entered-date start', { purchaseDateStart: undefined }],
+    ['a blank entered-date start', { purchaseDateStart: '  ' }],
+    ['an entered date that is not YYYY-MM-DD', { purchaseDateStart: 'October 2026' }],
+    ['a travel date that is not YYYY-MM-DD', { travelDateEnd: 'soon' }],
+    ['an entered date that is not a calendar date', { purchaseDateEnd: '2026-02-30' }],
+    ['a travel date that is not a calendar date', { travelDateStart: '2026-13-45' }],
+    ['an entered-date window longer than 24 months', { purchaseDateStart: '2024-10-01', purchaseDateEnd: '2026-10-02' }],
+    ['a travel window longer than 24 months', { travelDateStart: '2026-01-01', travelDateEnd: '2028-01-02' }],
+    ['agentIds', { agentIds: ['AGT1'] }],
+    ['bookingId', { bookingId: '101' }],
+    ['bookingReferenceIds', { bookingReferenceIds: ['ABCD123'] }],
+    ['agentReferenceIds', { agentReferenceIds: ['REF-1'] }],
+    ['an empty agentReferenceIds list', { agentReferenceIds: [] }],
+    ['name', { name: 'Smith' }],
+  ])('rejects a request with %s before it calls Tourplan', async (description, overrides) => {
+    const callTourplan = jest.fn();
+
+    await expect(runSearch({
+      idsOnly: true,
+      purchaseDateStart: '2026-10-01',
+      purchaseDateEnd: '2026-11-01',
+      ...overrides,
+    }, callTourplan)).rejects.toThrow(/^idsOnly /);
+    expect(callTourplan).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the string "true"', 'true'],
+    ['the number 1', 1],
+  ])('rejects idsOnly set to %s before it calls Tourplan', async (description, idsOnly) => {
+    const callTourplan = jest.fn();
+
+    await expect(runSearch({
+      idsOnly,
+      purchaseDateStart: '2026-10-01',
+      purchaseDateEnd: '2026-11-01',
+    }, callTourplan)).rejects.toThrow(/^idsOnly /);
+    expect(callTourplan).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['empty', ''],
+    ['blank', '  '],
+  ])('treats %s travel dates as absent', async (description, travelDate) => {
+    const callTourplan = jest.fn(async () => listReply([]));
+
+    const result = await runSearch({
+      idsOnly: true,
+      purchaseDateStart: '2026-10-01',
+      purchaseDateEnd: '2026-11-01',
+      travelDateStart: travelDate,
+      travelDateEnd: travelDate,
+    }, callTourplan);
+
+    expect(result.appliedFilters).toEqual({
+      BookingEnteredDateFrom: '2026-10-01',
+      BookingEnteredDateTo: '2026-11-01',
+    });
+  });
+
+  it('accepts windows of exactly 24 months', async () => {
+    const callTourplan = jest.fn(async () => listReply([]));
+
+    const result = await runSearch({
+      idsOnly: true,
+      purchaseDateStart: '2024-10-01',
+      purchaseDateEnd: '2026-10-01',
+      travelDateStart: '2026-01-01',
+      travelDateEnd: '2028-01-01',
+      name: '  ',
+    }, callTourplan);
+
+    expect(result.appliedFilters).toEqual({
+      TravelDateFrom: '2026-01-01',
+      TravelDateTo: '2028-01-01',
+      BookingEnteredDateFrom: '2024-10-01',
+      BookingEnteredDateTo: '2026-10-01',
+    });
+  });
+
+  it('throws when the list request fails, also with travel dates', async () => {
+    const callTourplan = jest.fn().mockRejectedValue(new Error('Server overloaded'));
+
+    await expect(runSearch({
+      idsOnly: true,
+      purchaseDateStart: '2026-10-01',
+      purchaseDateEnd: '2026-11-01',
+      travelDateStart: '2027-01-01',
+      travelDateEnd: '2027-06-30',
+    }, callTourplan)).rejects.toThrow('Server overloaded');
+  });
+
+  it('returns no IDs for an empty reply', async () => {
+    const callTourplan = jest.fn(async () => ({ ListBookingsReply: '' }));
+
+    const result = await runSearch({
+      idsOnly: true,
+      purchaseDateStart: '2026-10-01',
+      purchaseDateEnd: '2026-11-01',
+    }, callTourplan);
+
+    expect(result.bookingIds).toEqual([]);
+  });
+
+  it.each([
+    ['no reply', undefined],
+    ['a reply without ListBookingsReply', { GetBookingReply: '' }],
+  ])('throws for %s instead of counting zero', async (description, reply) => {
+    const callTourplan = jest.fn(async () => reply);
+
+    await expect(runSearch({
+      idsOnly: true,
+      purchaseDateStart: '2026-10-01',
+      purchaseDateEnd: '2026-11-01',
+    }, callTourplan)).rejects.toThrow(/^idsOnly /);
+  });
+});
