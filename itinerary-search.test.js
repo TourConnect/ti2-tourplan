@@ -652,7 +652,7 @@ describe('searchItineraries idsOnly', () => {
   it('returns the Booking IDs of an entered-date window without a detail call', async () => {
     const callTourplan = jest.fn(async ({ model }) => {
       if (model.ListBookingsRequest) {
-        return listReply([{ BookingId: '320984' }, { BookingId: '320985' }, { BookingId: '320984' }]);
+        return listReply([{ BookingId: '101' }, { BookingId: '102' }, { BookingId: '101' }]);
       }
       throw new Error('Unexpected detail request');
     });
@@ -674,7 +674,7 @@ describe('searchItineraries idsOnly', () => {
     });
     expect(result).toEqual({
       bookings: [],
-      bookingIds: ['320984', '320985'],
+      bookingIds: ['101', '102'],
       appliedFilters: {
         BookingEnteredDateFrom: '2026-10-01',
         BookingEnteredDateTo: '2026-11-01',
@@ -689,8 +689,8 @@ describe('searchItineraries idsOnly', () => {
     const payload = { purchaseDateStart: '2026-10-01', purchaseDateEnd: '2026-11-01', ...extraPayload };
     const listRequests = async searchPayload => {
       const callTourplan = jest.fn(async ({ model }) => {
-        if (model.ListBookingsRequest) return listReply({ BookingId: '320984' });
-        return { GetBookingReply: { BookingId: '320984' } };
+        if (model.ListBookingsRequest) return listReply({ BookingId: '101' });
+        return { GetBookingReply: { BookingId: '101' } };
       });
       await runSearch(searchPayload, callTourplan);
       return callTourplan.mock.calls
@@ -705,7 +705,7 @@ describe('searchItineraries idsOnly', () => {
   });
 
   it('reports the travel window it sent and reads a single header', async () => {
-    const callTourplan = jest.fn(async () => listReply({ BookingId: '320984' }));
+    const callTourplan = jest.fn(async () => listReply({ BookingId: '101' }));
 
     const result = await runSearch({
       idsOnly: true,
@@ -717,7 +717,7 @@ describe('searchItineraries idsOnly', () => {
 
     expect(result).toEqual({
       bookings: [],
-      bookingIds: ['320984'],
+      bookingIds: ['101'],
       appliedFilters: {
         TravelDateFrom: '2027-01-01',
         TravelDateTo: '2027-06-30',
@@ -730,14 +730,16 @@ describe('searchItineraries idsOnly', () => {
   it.each([
     ['no entered-date end', { purchaseDateEnd: undefined }],
     ['no entered-date start', { purchaseDateStart: undefined }],
+    ['a blank entered-date start', { purchaseDateStart: '  ' }],
     ['an entered date that is not YYYY-MM-DD', { purchaseDateStart: 'October 2026' }],
     ['a travel date that is not YYYY-MM-DD', { travelDateEnd: 'soon' }],
     ['an entered-date window longer than 24 months', { purchaseDateStart: '2024-10-01', purchaseDateEnd: '2026-10-02' }],
     ['a travel window longer than 24 months', { travelDateStart: '2026-01-01', travelDateEnd: '2028-01-02' }],
     ['agentIds', { agentIds: ['AGT1'] }],
-    ['bookingId', { bookingId: '320984' }],
+    ['bookingId', { bookingId: '101' }],
     ['bookingReferenceIds', { bookingReferenceIds: ['ABCD123'] }],
     ['agentReferenceIds', { agentReferenceIds: ['REF-1'] }],
+    ['an empty agentReferenceIds list', { agentReferenceIds: [] }],
     ['name', { name: 'Smith' }],
   ])('rejects a request with %s before it calls Tourplan', async (description, overrides) => {
     const callTourplan = jest.fn();
@@ -751,15 +753,18 @@ describe('searchItineraries idsOnly', () => {
     expect(callTourplan).not.toHaveBeenCalled();
   });
 
-  it('treats empty travel dates as absent', async () => {
+  it.each([
+    ['empty', ''],
+    ['blank', '  '],
+  ])('treats %s travel dates as absent', async (description, travelDate) => {
     const callTourplan = jest.fn(async () => listReply([]));
 
     const result = await runSearch({
       idsOnly: true,
       purchaseDateStart: '2026-10-01',
       purchaseDateEnd: '2026-11-01',
-      travelDateStart: '',
-      travelDateEnd: '',
+      travelDateStart: travelDate,
+      travelDateEnd: travelDate,
     }, callTourplan);
 
     expect(result.appliedFilters).toEqual({
@@ -810,5 +815,18 @@ describe('searchItineraries idsOnly', () => {
     }, callTourplan);
 
     expect(result.bookingIds).toEqual([]);
+  });
+
+  it.each([
+    ['no reply', undefined],
+    ['a reply without ListBookingsReply', { GetBookingReply: '' }],
+  ])('throws for %s instead of counting zero', async (description, reply) => {
+    const callTourplan = jest.fn(async () => reply);
+
+    await expect(runSearch({
+      idsOnly: true,
+      purchaseDateStart: '2026-10-01',
+      purchaseDateEnd: '2026-11-01',
+    }, callTourplan)).rejects.toThrow(/^idsOnly /);
   });
 });

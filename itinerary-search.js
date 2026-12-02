@@ -192,12 +192,17 @@ const assertIdsOnlyWindow = (label, start, end) => {
 };
 
 // Throws before any Tourplan call, so an idsOnly count never runs on a silently changed scope.
+// A present agentReferenceIds key, even an empty list, makes the normal search a reference search.
+const isIdsOnlyConflict = (payload, key) => (key === 'agentReferenceIds'
+  ? Object.prototype.hasOwnProperty.call(payload, key)
+  : hasSearchValue(payload[key]));
+
 const assertIdsOnlyPayload = payload => {
-  const conflictingKeys = IDS_ONLY_REJECTED_KEYS.filter(key => hasSearchValue(payload[key]));
+  const conflictingKeys = IDS_ONLY_REJECTED_KEYS.filter(key => isIdsOnlyConflict(payload, key));
   if (conflictingKeys.length) {
     throw new Error(`idsOnly cannot be combined with ${conflictingKeys.join(', ')}`);
   }
-  if (!payload.purchaseDateStart || !payload.purchaseDateEnd) {
+  if (!hasSearchValue(payload.purchaseDateStart) || !hasSearchValue(payload.purchaseDateEnd)) {
     throw new Error('idsOnly requires purchaseDateStart and purchaseDateEnd');
   }
   assertIdsOnlyWindow('purchase', payload.purchaseDateStart, payload.purchaseDateEnd);
@@ -205,6 +210,9 @@ const assertIdsOnlyPayload = payload => {
 };
 
 const toHeaderList = reply => {
+  if (!reply || !Object.prototype.hasOwnProperty.call(reply, 'ListBookingsReply')) {
+    throw new Error('idsOnly ListBookingsRequest returned no ListBookingsReply');
+  }
   const headers = R.path(['ListBookingsReply', 'BookingHeaders', 'BookingHeader'], reply);
   if (headers == null) return [];
   return Array.isArray(headers) ? headers : [headers];
@@ -220,7 +228,7 @@ const searchBookingIdsOnly = async ({ payload, callTourplan, getPayload }) => {
   const {
     purchaseDateStart, purchaseDateEnd, travelDateStart, travelDateEnd,
   } = payload;
-  const travelDateWindow = (travelDateStart || travelDateEnd)
+  const travelDateWindow = (hasSearchValue(travelDateStart) || hasSearchValue(travelDateEnd))
     && resolveTravelDateWindow(travelDateStart, travelDateEnd);
   const purchaseDateWindow = resolvePurchaseDateWindow(purchaseDateStart, purchaseDateEnd);
   const appliedFilters = {
