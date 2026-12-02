@@ -733,6 +733,8 @@ describe('searchItineraries idsOnly', () => {
     ['a blank entered-date start', { purchaseDateStart: '  ' }],
     ['an entered date that is not YYYY-MM-DD', { purchaseDateStart: 'October 2026' }],
     ['a travel date that is not YYYY-MM-DD', { travelDateEnd: 'soon' }],
+    ['an entered date that is not a calendar date', { purchaseDateEnd: '2026-02-30' }],
+    ['a travel date that is not a calendar date', { travelDateStart: '2026-13-45' }],
     ['an entered-date window longer than 24 months', { purchaseDateStart: '2024-10-01', purchaseDateEnd: '2026-10-02' }],
     ['a travel window longer than 24 months', { travelDateStart: '2026-01-01', travelDateEnd: '2028-01-02' }],
     ['agentIds', { agentIds: ['AGT1'] }],
@@ -749,6 +751,20 @@ describe('searchItineraries idsOnly', () => {
       purchaseDateStart: '2026-10-01',
       purchaseDateEnd: '2026-11-01',
       ...overrides,
+    }, callTourplan)).rejects.toThrow(/^idsOnly /);
+    expect(callTourplan).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the string "true"', 'true'],
+    ['the number 1', 1],
+  ])('rejects idsOnly set to %s before it calls Tourplan', async (description, idsOnly) => {
+    const callTourplan = jest.fn();
+
+    await expect(runSearch({
+      idsOnly,
+      purchaseDateStart: '2026-10-01',
+      purchaseDateEnd: '2026-11-01',
     }, callTourplan)).rejects.toThrow(/^idsOnly /);
     expect(callTourplan).not.toHaveBeenCalled();
   });

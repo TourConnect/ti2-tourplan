@@ -176,9 +176,14 @@ const hasSearchValue = value => {
   return String(value).trim() !== '';
 };
 
+// A calendar date survives a round trip through Date (2026-02-30 does not).
+const isCalendarDate = isoDate => Boolean(isoDate)
+  && !Number.isNaN(new Date(isoDate).getTime())
+  && toIsoDate(new Date(isoDate)) === isoDate;
+
 const assertIdsOnlyWindow = (label, start, end) => {
   [start, end].forEach(value => {
-    if (hasSearchValue(value) && !isoDatePrefix(value)) {
+    if (hasSearchValue(value) && !isCalendarDate(isoDatePrefix(value))) {
       throw new Error(`idsOnly ${label} dates must be YYYY-MM-DD`);
     }
   });
@@ -284,6 +289,9 @@ const searchItineraries = async ({
     axios,
     xmlOptions: hostConnectXmlOptions,
   });
+  if (payload.idsOnly != null && typeof payload.idsOnly !== 'boolean') {
+    throw new Error('idsOnly must be true or false');
+  }
   if (payload.idsOnly === true) {
     return searchBookingIdsOnly({ payload, callTourplan, getPayload });
   }
