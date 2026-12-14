@@ -142,6 +142,7 @@ const fetchFullBookingByBookingId = async (
   itineraryBookingTypeDefs,
   itineraryBookingQuery,
   rejectErrors = false,
+  bookingStatusMap,
 ) => {
   try {
     const getBookingPayload = getPayload('GetBookingRequest', {
@@ -156,6 +157,7 @@ const fetchFullBookingByBookingId = async (
       rootValue: booking && { ...booking, agentId: hostConnectAgentID },
       typeDefs: itineraryBookingTypeDefs,
       query: itineraryBookingQuery,
+      bookingStatusMap,
     });
   } catch (err) {
     if (rejectErrors) throw err;
@@ -258,6 +260,7 @@ const searchItineraries = async ({
     hostConnectAgentID,
     hostConnectAgentPassword,
     hostConnectEndpoint,
+    bookingStatusMap,
   },
   axios,
   typeDefsAndQueries: {
@@ -508,6 +511,7 @@ const searchItineraries = async ({
       itineraryBookingTypeDefs,
       itineraryBookingQuery,
       enteredDateOnly,
+      bookingStatusMap,
     ),
     { concurrency: 10 },
   );
