@@ -83,3 +83,16 @@ describe('translateItineraryBooking agentPrice', () => {
     expect(retVal.serviceLines[0].agentPrice).toBeNull();
   });
 });
+
+it.each([
+  [{ QX: 'CANCELLED' }, 'CANCELLED'],
+  [{}, 'OTHER'],
+])('maps a configured Classic booking status and keeps the source fields', async (bookingStatusMap, normalizedStatus) => {
+  const booking = await translateItineraryBooking({
+    typeDefs: itineraryBookingTypeDefs,
+    query: itineraryBookingQuery,
+    rootValue: { ...bookingRoot, TourplanBookingStatus: 'QX', BookingStatus: 'Quotation Cancelled' },
+    bookingStatusMap,
+  });
+  expect(booking).toMatchObject({ bookingStatusId: 'QX', bookingStatus: 'Quotation Cancelled', normalizedStatus });
+});

@@ -278,6 +278,7 @@ Object {
       "enteredDate": "2024-09-12",
       "isBooking": false,
       "name": "2356674/1 Sean Conta",
+      "normalizedStatus": "OTHER",
       "ref": "ALFI393706",
       "serviceLines": Array [
         Object {

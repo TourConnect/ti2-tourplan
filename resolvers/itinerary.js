@@ -198,7 +198,7 @@ const getSchema = typeDefs => {
  * @param {Object} rootValue - The raw TourPlan booking object.
  * @returns {Promise<Object>} The translated booking data.
  */
-const translateItineraryBooking = async ({ typeDefs, query, rootValue }) => {
+const translateItineraryBooking = async ({ typeDefs, query, rootValue, bookingStatusMap = {} }) => {
   const schema = getSchema(typeDefs);
   const retVal = await graphql({
     schema,
@@ -208,7 +208,9 @@ const translateItineraryBooking = async ({ typeDefs, query, rootValue }) => {
   if (retVal.errors) {
     throw new Error(retVal.errors.map(e => e.message).join('; '));
   }
-  return retVal.data;
+  const code = R.prop('TourplanBookingStatus', rootValue);
+  const normalizedStatus = code != null && R.has(code, bookingStatusMap) ? bookingStatusMap[code] : 'OTHER';
+  return { ...retVal.data, normalizedStatus };
 };
 
 module.exports = {
